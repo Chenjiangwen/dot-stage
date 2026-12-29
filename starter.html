@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>点阵舞台</title>
+<script>
+  // 首帧前决定配色，避免闪烁：默认跟随系统，右上角可手动切换
+  try { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) {}
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page-bg: #ffffff;
+    --label-primary: rgb(15, 17, 21);
+    --label-secondary: rgb(97, 102, 107);
+    --dot-ink: var(--label-secondary);
+    --pill-bg: rgba(15, 17, 21, 0.045);
+    --pill-border: rgba(15, 17, 21, 0.08);
+    --pill-active-bg: #ffffff;
+    --pill-active-shadow: 0 1px 2px rgba(15, 17, 21, 0.10), 0 0 0 0.5px rgba(15, 17, 21, 0.06);
+    --seg-bg: rgba(15, 17, 21, 0.05);
+    --hero-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif;
+    --hero-letter: 0.06em;
+    --hero-sub-letter: 0.08em;
+    --hero-size: 30px;
+    --hero-sub-size: 13px;
+    --hero-weight: 600;
+    --hero-color: var(--label-primary);
+    --hero-sub-color: var(--label-secondary);
+    --hero-opacity: 0.9;
+    --paper-display: none;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page-bg: #151517;
+    --label-primary: rgb(249, 250, 251);
+    --label-secondary: rgb(207, 211, 214);
+    --pill-bg: rgba(255, 255, 255, 0.055);
+    --pill-border: rgba(255, 255, 255, 0.09);
+    --pill-active-bg: rgba(255, 255, 255, 0.16);
+    --pill-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --seg-bg: rgba(255, 255, 255, 0.07);
+  }
+  /* 羊皮卷：旧纸、褐墨、衬线字 */
+  :root[data-theme="parchment"] {
+    color-scheme: light;
+    --page-bg: #e9d5a8;
+    --label-primary: rgb(59, 38, 18);
+    --label-secondary: rgb(126, 86, 44);
+    --dot-ink: rgb(108, 70, 32);
+    --pill-bg: rgba(98, 64, 28, 0.085);
+    --pill-border: rgba(98, 64, 28, 0.22);
+    --pill-active-bg: rgba(255, 248, 228, 0.78);
+    --pill-active-shadow: 0 1px 2px rgba(92, 62, 28, 0.20), 0 0 0 0.5px rgba(92, 62, 28, 0.14);
+    --seg-bg: rgba(98, 64, 28, 0.10);
+    --hero-font: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Songti TC", Georgia, "Times New Roman", serif;
+    --hero-letter: 0.26em;
+    --hero-sub-letter: 0.22em;
+    --hero-size: 36px;
+    --hero-sub-size: 14px;
+    --hero-weight: 700;
+    --hero-color: rgb(62, 38, 16);
+    --hero-sub-color: rgb(112, 74, 36);
+    --hero-opacity: 0.95;
+    --paper-display: block;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--page-bg);
+    color: var(--label-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  /* 羊皮纸底：中心提亮、四周泛黄发暗、几处陈年水渍 */
+  :root[data-theme="parchment"] body {
+    background-color: #e6d0a0;
+    background-image:
+      radial-gradient(ellipse 115% 105% at 50% 44%, rgba(255, 249, 232, 0.95) 0%, rgba(250, 236, 204, 0.62) 32%, rgba(235, 212, 165, 0.28) 58%, rgba(235, 212, 165, 0) 76%),
+      radial-gradient(ellipse 88% 82% at 50% 50%, rgba(0, 0, 0, 0) 52%, rgba(128, 82, 34, 0.26) 82%, rgba(84, 48, 16, 0.62) 100%),
+      radial-gradient(circle at 13% 88%, rgba(126, 80, 34, 0.30) 0%, rgba(126, 80, 34, 0) 22%),
+      radial-gradient(circle at 88% 13%, rgba(126, 80, 34, 0.24) 0%, rgba(126, 80, 34, 0) 24%),
+      radial-gradient(circle at 78% 84%, rgba(126, 80, 34, 0.18) 0%, rgba(126, 80, 34, 0) 16%),
+      radial-gradient(circle at 22% 14%, rgba(255, 252, 240, 0.55) 0%, rgba(255, 252, 240, 0) 24%),
+      linear-gradient(180deg, rgba(232, 208, 160, 0.0) 0%, rgba(214, 182, 126, 0.22) 100%);
+  }
+  #stage { position: fixed; inset: 0; overflow: hidden; }
+
+  /* 下面这段画布样式与原版 PixelWhale.module.css 一致：18% 不透明度、取次级文字色、灰度 */
+  #whale {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    opacity: 0.18;
+    color: var(--dot-ink);
+    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --home-whale-code-ink: var(--label-primary);
+  }
+
+  /* 羊皮纸肌理：颗粒 + 纤维 + 暗角水渍，叠在画布与标题之上、控件之下 */
+  .paper {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    display: var(--paper-display);
+    mix-blend-mode: multiply;
+    opacity: 0.9;
+  }
+  .paper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22 width%3D%22280%22 height%3D%22280%22%3E%3Cfilter id%3D%22n%22 x%3D%220%22 y%3D%220%22 width%3D%22100%25%22 height%3D%22100%25%22%3E%3CfeTurbulence type%3D%22fractalNoise%22 baseFrequency%3D%220.85%22 numOctaves%3D%223%22 seed%3D%2211%22 stitchTiles%3D%22stitch%22%2F%3E%3CfeColorMatrix values%3D%220 0 0 0 0.30  0 0 0 0 0.19  0 0 0 0 0.07  0 0 0 0.55 0%22%2F%3E%3C%2Ffilter%3E%3Crect width%3D%22100%25%22 height%3D%22100%25%22 filter%3D%22url(%23n)%22%2F%3E%3C%2Fsvg%3E");
+    background-size: 280px 280px;
+    opacity: 0.42;
+  }
+  .paper::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(120, 78, 36, 0.05) 0px, rgba(120, 78, 36, 0.05) 1px, transparent 1px, transparent 4px),
+      repeating-linear-gradient(90deg, rgba(120, 78, 36, 0.035) 0px, rgba(120, 78, 36, 0.035) 1px, transparent 1px, transparent 7px),
+      radial-gradient(circle at 16% 80%, rgba(122, 78, 34, 0.16) 0%, rgba(122, 78, 34, 0) 20%),
+      radial-gradient(circle at 86% 18%, rgba(122, 78, 34, 0.14) 0%, rgba(122, 78, 34, 0) 22%),
+      radial-gradient(ellipse 92% 88% at 50% 50%, rgba(0, 0, 0, 0) 60%, rgba(92, 54, 20, 0.34) 92%, rgba(60, 32, 8, 0.62) 100%);
+    opacity: 0.85;
+  }
+
+  .hero {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+    transform: translateY(-6vh);
+  }
+  .hero h1 {
+    margin: 0;
+    padding-left: var(--hero-letter);
+    font-family: var(--hero-font);
+    font-size: var(--hero-size);
+    font-weight: var(--hero-weight);
+    letter-spacing: var(--hero-letter);
+    color: var(--hero-color);
+    opacity: var(--hero-opacity);
+    transition: color 0.25s ease;
+  }
+  .hero p {
+    margin: 12px 0 0;
+    padding-left: var(--hero-sub-letter);
+    font-family: var(--hero-font);
+    font-size: var(--hero-sub-size);
+    letter-spacing: var(--hero-sub-letter);
+    color: var(--hero-sub-color);
+  }
+
+  .ui { position: fixed; z-index: 10; }
+  .theme-switch {
+    top: 22px;
+    right: 24px;
+    display: flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .theme-switch button, .chip, .btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--label-secondary);
+    font: inherit;
+    cursor: pointer;
+    border-radius: 999px;
+    transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  }
+  .theme-switch button { font-size: 13px; padding: 5px 15px; }
+  .theme-switch button[aria-pressed="true"], .chip[aria-pressed="true"], .btn[aria-pressed="true"] {
+    background: var(--pill-active-bg);
+    color: var(--label-primary);
+    box-shadow: var(--pill-active-shadow);
+  }
+
+  .dock {
+    left: 50%; bottom: 20px; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    width: max-content; max-width: calc(100vw - 20px); box-sizing: border-box;
+    padding: 9px 16px 10px; border-radius: 28px;
+    background: var(--pill-bg); border: 1px solid var(--pill-border);
+    backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  }
+  .status { font-size: 12px; letter-spacing: 0.05em; color: var(--label-secondary); text-align: center; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
+  .rule { width: 100%; height: 1px; background: var(--pill-border); }
+  .chip, .btn { font-size: 12.5px; padding: 5px 11px; white-space: nowrap; }
+  .chip:hover, .btn:hover { color: var(--label-primary); }
+  .btn { background: var(--seg-bg); }
+  .btn.primary { background: var(--label-primary); color: var(--page-bg); font-weight: 600; }
+  .transport { width: min(640px, calc(100vw - 52px)); flex-wrap: nowrap; gap: 6px; font-size: 12px; color: var(--label-secondary); }
+  .transport input { flex: 1; min-width: 60px; accent-color: var(--label-primary); }
+  .transport span { width: 34px; font-variant-numeric: tabular-nums; }
+
+  .panel {
+    top: 70px; right: 20px; width: 288px; box-sizing: border-box;
+    max-height: calc(100vh - var(--dock-h, 180px) - 110px); min-height: 220px; overflow: auto;
+    padding: 12px 14px 16px; border-radius: 20px;
+    background: color-mix(in srgb, var(--page-bg) 86%, transparent); border: 1px solid var(--pill-border);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .panel[hidden] { display: none; }
+  .panel h2 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; color: var(--label-secondary); }
+  .panel .row { justify-content: flex-start; }
+  .panel header { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
+  .slider { display: grid; grid-template-columns: 74px 1fr 40px; gap: 8px; align-items: center; font-size: 12px; color: var(--label-secondary); margin: 5px 0; }
+  .slider input { width: 100%; margin: 0; accent-color: var(--label-primary); }
+  .slider output { text-align: right; font-variant-numeric: tabular-nums; }
+  .toggle { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--label-secondary); margin-right: 10px; }
+  #custom-ink { width: 30px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+  #config { width: 100%; height: 90px; box-sizing: border-box; margin-top: 8px; font: 11px ui-monospace, Menlo, monospace; background: var(--seg-bg); color: var(--label-primary); border: 0; border-radius: 8px; }
+  body.bare .ui { display: none; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--label-primary); outline-offset: 2px; }
+
+  @media (max-width: 720px) {
+    .dock { width: calc(100vw - 20px); bottom: 10px; padding: 8px; }
+    #creatures { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; justify-content: flex-start; }
+    .panel { left: 10px; right: 10px; width: auto; max-height: calc(100vh - var(--dock-h, 180px) - 100px); }
+    .hero h1 { font-size: 26px; }
+    :root[data-theme="parchment"] .hero h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage" aria-label="舞台">
+  <canvas id="whale" aria-hidden="true"></canvas>
+  <div class="hero" aria-hidden="true">
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </div>
+</div>
+<div class="paper" aria-hidden="true"></div>
+
+<div class="ui theme-switch" role="group" aria-label="配色模式">
+  <button type="button" data-theme-set="light">白</button>
+  <button type="button" data-theme-set="dark">黑</button>
+  <button type="button" data-theme-set="parchment" title="羊皮卷：旧纸褐墨">羊皮卷</button>
+</div>
+
+<aside id="panel" class="ui panel" aria-label="控制台" hidden>
+  <header>控制台 <button id="panel-close" class="btn" type="button">收起</button></header>
+  <h2>编舞</h2><div id="acts" class="row"></div>
+  <h2>印法</h2><div id="effects" class="row"></div>
+  <h2>墨色</h2><div class="row"><div id="inks" class="row"></div><input id="custom-ink" type="color" aria-label="自定义墨色"></div>
+  <h2>入场方向</h2><div id="dirs" class="row"></div>
+  <h2>参数</h2><div id="sliders"></div>
+  <h2>图层</h2><div id="toggles"></div>
+  <h2>复用</h2><div class="row"><button id="copy" class="btn" type="button">复制当前配置</button><button id="reset" class="btn" type="button">恢复默认</button></div>
+  <textarea id="config" readonly hidden></textarea>
+  <h2>快捷键</h2><div style="font-size:12px;color:var(--label-secondary);line-height:1.7">空格 暂停 · ← → 逐帧 · R 重演 · H 隐藏界面</div>
+</aside>
+
+<div class="ui dock" role="group" aria-label="角色与播放控制">
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+  <div id="creatures" class="row"></div>
+  <div class="rule" aria-hidden="true"></div>
+  <div class="row transport">
+    <button id="prev" class="btn" type="button" aria-label="上一帧">‹</button>
+    <button id="pause" class="btn" type="button">播放</button>
+    <button id="next" class="btn" type="button" aria-label="下一帧">›</button>
+    <input id="progress" type="range" min="0" max="1000" value="0" aria-label="进度">
+    <span id="frame">0.0s</span>
+  </div>
+  <div class="row">
+    <button id="replay" class="btn primary" type="button">再演一次</button>
+    <button id="tour" class="btn" type="button" aria-pressed="false">巡游</button>
+    <button id="panel-toggle" class="btn" type="button" aria-pressed="false">控制台</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ═══════════════════════════ 迷你 3D：体积 + 光照 + 透视，让生物能转身、翻滚、有远近 ═══════════════════════════ */
+
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeInCubic = (t) => Math.pow(clamp(t, 0, 1), 3);
+  const smooth = (a, b, v) => { const u = clamp((v - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+  const gray = (v) => { const g = Math.round(clamp(v, 0, 1) * 255); return `rgb(${g},${g},${g})`; };
+  const white = (a) => `rgba(255,255,255,${clamp(a, 0, 1).toFixed(3)})`;
+  const LIGHT = (() => { const v = [-0.3, -0.8, 0.52], l = Math.hypot(...v); return v.map((c) => c / l); })();
+
+  // Catmull-Rom 插值的一维轮廓：[[s, value], ...]
+  function profile(points) {
+    return (s) => {
+      s = clamp(s, 0, 1);
+      let i = 1;
+      while (i < points.length - 1 && s > points[i][0]) i++;
+      const p0 = points[Math.max(0, i - 2)], p1 = points[i - 1], p2 = points[i], p3 = points[Math.min(points.length - 1, i + 1)];
+      const u = clamp((s - p1[0]) / (p2[0] - p1[0]), 0, 1), u2 = u * u, u3 = u2 * u;
+      return Math.max(0, 0.5 * (2 * p1[1] + (p2[1] - p0[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (3 * p1[1] - p0[1] - 3 * p2[1] + p3[1]) * u3));
+    };
+  }
+
+  // 位姿：先绕身体轴 roll，再在画面内 pitch（正 = 低头），再绕竖轴 yaw（转向观众 / 掉头）
+  function pose({ x = 96, y = 54, z = 0, yaw = 0, pitch = 0, roll = 0, scale = 1, flex = null } = {}) {
+    const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const rot = (p) => {
+      const y1 = p[1] * cr - p[2] * sr, z1 = p[1] * sr + p[2] * cr;
+      const x2 = p[0] * cp - y1 * sp, y2 = p[0] * sp + y1 * cp;
+      return [x2 * cy - z1 * sy, y2, x2 * sy + z1 * cy];
+    };
+    // flex: { L 体长, k 弓背曲率(正 = 头尾下垂), amp 上下甩尾, side 左右甩尾, phase }
+    const warp = (p) => {
+      if (!flex) return p;
+      const s = clamp(0.5 - p[0] / flex.L, 0, 1.3), w = Math.sin(flex.phase - s * 3.6) * s * s;
+      const py = p[1] + (flex.amp || 0) * w, pz = p[2] + (flex.side || 0) * w, k = flex.k || 0;
+      if (Math.abs(k) < 1e-4) return [p[0], py, pz];
+      const th = p[0] * k;
+      return [Math.sin(th) / k - py * Math.sin(th), (1 - Math.cos(th)) / k + py * Math.cos(th), pz];
+    };
+    const nrm = (n, px) => {
+      const th = px * ((flex && flex.k) || 0), c = Math.cos(th), sn = Math.sin(th);
+      return rot([n[0] * c - n[1] * sn, n[0] * sn + n[1] * c, n[2]]);
+    };
+    const at = (p) => { const q = rot(warp(p)); return [x + q[0] * scale, y + q[1] * scale, z + q[2] * scale]; };
+    return { rot, at, nrm, scale };
+  }
+
+  // 一帧里的所有面片收集起来，按远近排序后一次画完
+  function scene() {
+    const items = [];
+    const project = (p) => { const k = 340 / (340 - clamp(p[2], -200, 200)); return [96 + (p[0] - 96) * k, 54 + (p[1] - 54) * k, k]; };
+    return {
+      project,
+      poly(pts, v, bias = 0, alpha = 1) {
+        let z = 0;
+        for (const p of pts) z += p[2];
+        items.push({ z: z / pts.length + bias, pts, v, alpha });
+      },
+      dot(p, r, v, bias = 0.5, alpha = 1) { items.push({ z: p[2] + bias, p, r, v, alpha }); },
+      line(a, b, w, v, bias = 0, alpha = 1) { items.push({ z: (a[2] + b[2]) / 2 + bias, a, b, w, v, alpha }); },
+      flush(ctx) {
+        const base = ctx.globalAlpha;
+        items.sort((m, n) => m.z - n.z);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        for (const it of items) {
+          // 远处的东西更淡，近处更实
+          const depth = clamp(1 + it.z / 260, 0.55, 1.08);
+          const color = gray(it.v * depth);
+          ctx.globalAlpha = base * it.alpha;
+          if (it.pts) {
+            ctx.beginPath();
+            it.pts.forEach((p, i) => { const q = project(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.fill();
+            if (it.alpha === 1) { ctx.strokeStyle = color; ctx.lineWidth = 0.45; ctx.stroke(); }
+          } else if (it.p) {
+            const q = project(it.p);
+            ctx.beginPath();
+            ctx.arc(q[0], q[1], Math.max(0.2, it.r * q[2]), 0, TAU);
+            ctx.fillStyle = color;
+            ctx.fill();
+          } else {
+            const a = project(it.a), b = project(it.b);
+            ctx.beginPath();
+            ctx.moveTo(a[0], a[1]);
+            ctx.lineTo(b[0], b[1]);
+            ctx.lineWidth = it.w * a[2];
+            ctx.strokeStyle = color;
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = base;
+        items.length = 0;
+      },
+    };
+  }
+
+  const shade = (n, albedo) => albedo * (0.4 + 0.66 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]));
+
+  // 流线型身体：沿身长放一圈圈椭圆截面。s: 0 吻端 → 1 尾柄；th: 0 背 → π 腹
+  function body(S, P, o) {
+    const { L, ry, rz = 0.75, bend = () => [0, 0], mid = () => 0, color, rings = 34, seg = 18 } = o;
+    const rzAt = typeof rz === 'function' ? rz : (s) => ry(s) * rz;
+    const grid = [];
+    for (let i = 0; i <= rings; i++) {
+      const s = i / rings, a = ry(s), b = rzAt(s), d = bend(s), c = mid(s), x = L * (0.5 - s);
+      const slope = (ry(Math.min(1, s + 0.01)) - ry(Math.max(0, s - 0.01))) / (0.02 * L);
+      const row = [];
+      for (let j = 0; j <= seg; j++) {
+        const th = (j / seg) * TAU;
+        const n = [slope, -Math.cos(th), Math.sin(th) * (a + 0.01) / (b + 0.01)];
+        const l = Math.hypot(...n);
+        row.push({ p: P.at([x, d[0] + c - a * Math.cos(th), d[1] + b * Math.sin(th)]), n: P.nrm(n.map((v) => v / l), x) });
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < rings; i++) {
+      for (let j = 0; j < seg; j++) {
+        const A = grid[i][j], B = grid[i][j + 1], C = grid[i + 1][j + 1], D = grid[i + 1][j];
+        const n = [0, 1, 2].map((k) => (A.n[k] + B.n[k] + C.n[k] + D.n[k]) / 4);
+        if (n[2] < -0.25) continue;
+        const th = ((j + 0.5) / seg) * TAU;
+        S.poly([A.p, B.p, C.p, D.p], shade(n, color((i + 0.5) / rings, th > Math.PI ? TAU - th : th)));
+      }
+    }
+  }
+
+// 鳍 / 翼：一组局部坐标点；可带二次曲线控制点 [x,y,z,'q']
+  function fin(S, P, pts, albedo, bias = 0) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p[3] !== 'q') { out.push(p); continue; }
+      const a = out[out.length - 1], b = pts[(i + 1) % pts.length];
+      for (let k = 1; k < 7; k++) {
+        const u = k / 7, m = 1 - u;
+        out.push([0, 1, 2].map((d) => m * m * a[d] + 2 * m * u * p[d] + u * u * b[d]));
+      }
+    }
+    const w = out.map((p) => P.at(p));
+    // Newell 法线，双面受光
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < w.length; i++) {
+      const a = w[i], b = w[(i + 1) % w.length];
+      nx += (a[1] - b[1]) * (a[2] + b[2]);
+      ny += (a[2] - b[2]) * (a[0] + b[0]);
+      nz += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let l = Math.hypot(nx, ny, nz) || 1;
+    if (nz < 0) l = -l;
+    S.poly(w, shade([nx / l, ny / l, nz / l], albedo), bias);
+  }
+
+  const eye = (S, P, p, r) => { S.dot(P.at(p), r * P.scale * 1.5, 0.95, 1.2); S.dot(P.at([p[0], p[1], p[2] * 1.03]), r * P.scale, 0, 1.6); };
+  const curve = (S, P, pts, w, v) => { for (let i = 1; i < pts.length; i++) S.line(P.at(pts[i - 1]), P.at(pts[i]), w * P.scale, v, 1.4); };
+
+  // 任意脊线的软管（触手、海马）：pts 为世界坐标，radius(u) 为半径
+  function hose(S, pts, radius, albedo) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], u = (i - 0.5) / (pts.length - 1), r = radius(u), v = albedo(u, i);
+      S.line(a, b, r * 2, v * 0.62);
+      S.line([a[0] - r * 0.2, a[1] - r * 0.3, a[2]], [b[0] - r * 0.2, b[1] - r * 0.3, b[2]], r * 1.15, v, 0.3);
+    }
+  }
+
+
+  const SEA = 94;
+
+  /* ═══════════════════════════ 水：水面、水花、水珠、气泡 ═══════════════════════════ */
+
+  const FX = { water: true, bubbles: true };
+
+  function sea(ctx, t, x0 = 0, x1 = 192) {
+    if (!FX.water) return;
+    const env = smooth(0, 0.08, t) * (1 - smooth(0.82, 0.96, t));
+    for (let k = 0; k < 9; k++) {
+      const rnd = mulberry32(40 + k);
+      const x = lerp(x0, x1, rnd()) + 14 * Math.sin(TAU * (t * 0.7 + rnd()));
+      const len = 8 + rnd() * 22, y = SEA + 0.5 + rnd() * 4;
+      ctx.fillStyle = white(env * (0.25 + 0.35 * rnd()));
+      ctx.fillRect(x - len / 2, y, len, 0.9);
+    }
+  }
+
+  // 出水 / 入水：拔起的水柱 + 带拖丝的水珠 + 贴水面扩散的白沫。tau 0→1
+  function splash(ctx, x, tau, o = {}) {
+    if (!FX.water || tau <= 0 || tau >= 1) return;
+    const { power = 1, seed = 1, dir = 0, y = SEA } = o;
+    const rnd = mulberry32(seed * 977 + 13);
+    const rise = Math.sin(Math.PI * Math.pow(tau, 0.62));
+    const w = (7 + 22 * easeOutCubic(tau)) * power, h = 25 * power * rise;
+    for (let layer = 0; layer < 3; layer++) {
+      const n = 22, lw = w * (1 - layer * 0.24), lh = h * (1 - layer * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(x - lw, y + 1.5);
+      for (let i = 1; i < n; i++) {
+        const u = i / n;
+        const jag = 0.45 + 0.75 * rnd();
+        const hump = Math.pow(Math.sin(Math.PI * u), 0.8);
+        ctx.lineTo(x - lw + 2 * lw * u + dir * lh * 0.55 * hump, y - lh * hump * jag * (i % 2 ? 1 : 0.62));
+      }
+      ctx.lineTo(x + lw, y + 1.5);
+      ctx.closePath();
+      ctx.fillStyle = white((0.24 + layer * 0.12) * (1 - tau * 0.75));
+      ctx.fill();
+    }
+    const count = Math.round(70 * power);
+    for (let i = 0; i < count; i++) {
+      const vx = (rnd() - 0.5) * 62 * power + dir * 26 * power * rnd();
+      const vy = -(22 + 78 * rnd() * rnd()) * power;
+      const g = 110 * power;
+      const at = (u) => [x + (rnd.ox || 0) + vx * u, y + vy * u + g * u * u];
+      const p = at(tau), q = at(Math.max(0, tau - 0.035));
+      if (p[1] > y + 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(q[0], q[1]);
+      ctx.lineTo(p[0], p[1]);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = (0.6 + 1.5 * rnd() * rnd()) * Math.min(1.3, power + 0.3);
+      ctx.strokeStyle = white((0.55 + 0.45 * rnd()) * (1 - smooth(0.6, 1, tau)));
+      ctx.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const off = (rnd() - 0.5) * 2 * w * 1.5;
+      ctx.fillStyle = white(0.65 * (1 - tau) * rnd());
+      ctx.fillRect(x + off, y + rnd() * 3.2 - 0.6, 1.5 + rnd() * 4.5, 0.9);
+    }
+  }
+
+  // 找出轨迹穿过水面的时刻，在那里自动溅起水花
+  function splashes(ctx, path, t, o = {}) {
+    const { power = 1, seed = 3, life = 0.2 } = o;
+    let prev = path(0), k = 0;
+    for (let i = 1; i <= 160; i++) {
+      const u = i / 160, p = path(u);
+      if ((prev.y - SEA) * (p.y - SEA) < 0) {
+        const entering = p.y > SEA;
+        splash(ctx, p.x, (t - u + 0.012) / life, { power: power * (entering ? 1.12 : 0.9), seed: seed + k, dir: Math.sign(p.x - prev.x) * (entering ? 0.5 : -0.2) });
+        k++;
+      }
+      prev = p;
+    }
+  }
+
+  // 离水时从身上甩落的水珠
+  function shed(ctx, path, t, o = {}) {
+    if (!FX.water) return;
+    const { seed = 9, count = 46, span = 0.13 } = o;
+    const rnd = mulberry32(seed);
+    for (let i = 0; i < count; i++) {
+      const lag = ((rnd() + t * 2.3) % 1) * span;
+      const p = path(clamp(t - lag, 0, 1));
+      const k = lag / span;
+      const px = p.x + (rnd() - 0.5) * (8 + 14 * k), py = p.y + (rnd() - 0.3) * 8 + 22 * k * k;
+      if (py > SEA || p.y > SEA - 3 || k < 0.15) continue;
+      ctx.fillStyle = white(0.9 * (1 - k));
+      ctx.beginPath();
+      ctx.arc(px, py, 0.35 + rnd() * 0.75, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  function bubbles(ctx, t, x, y, o = {}) {
+    if (!FX.bubbles) return;
+    const { n = 10, seed = 5, rise = 34, spread = 14, alpha = 0.8 } = o;
+    const rnd = mulberry32(seed);
+    for (let i = 0; i < n; i++) {
+      const ph = (rnd() + t * (1.6 + rnd())) % 1;
+      const bx = x + (rnd() - 0.5) * spread + 2.4 * Math.sin(ph * 9 + i), by = y - ph * rise;
+      ctx.strokeStyle = white(alpha * Math.sin(Math.PI * ph));
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.arc(bx, by, 0.6 + rnd() * 1.4 * ph, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
+  // 只画水面以上的部分
+  function above(ctx, fn) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-20, -40, 232, SEA + 41);
+    ctx.clip();
+    fn();
+    ctx.restore();
+  }
+
+  // 抛物线跃起：返回位置和切线角
+  function leap(x0, x1, height, depth = 14) {
+    return (u) => {
+      const x = lerp(x0, x1, u), y = SEA + depth - (height + depth) * 4 * u * (1 - u);
+      return { x, y, angle: Math.atan2(-(height + depth) * 4 * (1 - 2 * u), x1 - x0) };
+    };
+  }
+  // 时间窗：把全局 t 映射到某个角色自己的进度
+  const win = (t, a, b) => (t - a) / (b - a);
+  const live = (u) => u > 0 && u < 1;
+
+  // 出水时被身体带起的水幕：沿刚飞过的轨迹拉起，再受重力垮下
+  function curtain(ctx, path, u, o = {}) {
+    if (!FX.water || u <= 0 || u >= 1) return;
+    const { seed = 4, width = 9 } = o;
+    let exit = null;
+    for (let i = 0; i <= 50; i++) if (path(i / 50).y < SEA) { exit = i / 50; break; }
+    if (exit === null) return;
+    const age = u - exit;
+    if (age <= 0 || age > 0.42) return;
+    const top = [], end = Math.min(u - 0.04, exit + 0.24);
+    const rnd = mulberry32(seed);
+    for (let i = 0; i <= 12; i++) {
+      const v = lerp(exit, Math.max(exit, end), i / 12), p = path(v), fall = 420 * (u - v) * (u - v);
+      top.push([p.x + (rnd() - 0.5) * 5, Math.min(SEA, p.y + fall + rnd() * 5)]);
+    }
+    const fade = 1 - age / 0.42;
+    ctx.beginPath();
+    ctx.moveTo(top[0][0] - width, SEA + 1);
+    for (const p of top) ctx.lineTo(p[0], p[1]);
+    ctx.lineTo(top[12][0] + width * 0.4, SEA + 1);
+    ctx.closePath();
+    ctx.fillStyle = white(0.3 * fade);
+    ctx.fill();
+    for (const p of top) {
+      for (let j = 0; j < 4; j++) {
+        const y = lerp(p[1], SEA, rnd());
+        ctx.fillStyle = white(0.8 * fade * rnd());
+        ctx.fillRect(p[0] + (rnd() - 0.5) * 9, y, 0.8, 1.5 + rnd() * 4);
+      }
+    }
+  }
+
+  // 沿任意轨迹游动时的朝向
+  function heading(path, u) {
+    const a = path(u - 0.004), b = path(u + 0.004);
+    const dx = b.x - a.x, dy = b.y - a.y, dz = (b.z || 0) - (a.z || 0);
+    return { yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  }
+  // 经过若干关键点的平滑 3D 轨迹
+  function route(pts) {
+    return (u) => {
+      const n = pts.length - 1, f = clamp(u, -0.05, 1.05) * n, i = clamp(Math.floor(f), 0, n - 1), v = f - i;
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)];
+      const c = [0, 1, 2].map((d) => 0.5 * (2 * p1[d] + (p2[d] - p0[d]) * v + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * v * v + (3 * p1[d] - p0[d] - 3 * p2[d] + p3[d]) * v * v * v));
+      return { x: c[0], y: c[1], z: c[2] };
+    };
+  }
+
+  // 身体在一次跃起中的姿态：出水猛甩尾 → 顶点弓背舒展 → 低头入水
+  const archAt = profile([[0, 0.0005], [0.18, 0.007], [0.45, 0.019], [0.7, 0.015], [0.9, 0.005], [1, 0.0005]]);
+  // 时间重映射：出水入水快、顶点滞空
+  const hang = (u) => u + 0.065 * Math.sin(TAU * u);
+
+  // 跃出水面的通用舞步
+  function jumper(ctx, S, t, cfg) {
+    const { a, b, path, model, scale = 1, z = 0, yaw = 0.22, roll = -0.12, power = 1, seed = 1, twist = () => 0, extra = 0, len = 68, fish = false, arch = 1, turn = 0.55 } = cfg;
+    const u = win(t, a, b);
+    const onT = (w) => { const p = path(hang(clamp(win(w, a, b), 0, 1))); return { x: p.x, y: p.y, angle: p.angle }; };
+    if (scale > 0.6) curtain(ctx, (v) => path(hang(v)), u, { seed: seed * 3, width: 11 * scale });
+    if (live(u)) {
+      const v = hang(u), p = path(v);
+      const forward = Math.cos(p.angle) >= 0;
+      const pitch = forward ? p.angle : Math.PI - p.angle;
+      const thrust = 1 - smooth(0.12, 0.42, u), entry = smooth(0.7, 0.95, u);
+      const beat = 1.6 + 6.5 * thrust + 3.5 * entry;
+      const flex = { L: len, k: archAt(u) * arch * (68 / len), phase: u * 30 + seed, amp: beat * (len / 68) * (fish ? 0.45 : 1), side: fish ? beat * 1.25 * (len / 68) : 0 };
+      above(ctx, () => {
+        model(S, pose({ x: p.x, y: p.y, z, scale, flex, yaw: (forward ? 0 : Math.PI) + yaw + turn * Math.cos(Math.PI * u) * (forward ? 1 : -1), pitch: pitch + extra + (fish ? 0.09 * Math.sin(u * 34) * (thrust + 0.25) : 0), roll: roll + twist(u) + 0.22 * Math.sin(u * 7 + seed) }), u);
+        S.flush(ctx);
+      });
+    }
+    const sp = (w) => (w <= a || w >= b ? { x: path(w <= a ? 0 : 1).x, y: SEA + 1 } : onT(w));
+    splashes(ctx, sp, t, { power, seed: seed * 10, life: Math.min(0.22, 0.99 - b + 0.08) });
+    shed(ctx, onT, t, { seed: seed * 7, count: Math.round(56 * power) });
+  }
+
+  // 水下巡游的通用舞步
+  function swimmer(S, t, a, b, path, model, o = {}) {
+    const u = win(t, a, b);
+    if (!live(u)) return;
+    const p = path(u), h = heading(path, u);
+    const flex = o.flex ? o.flex(u) : null;
+    model(S, pose({ flex, x: p.x, y: p.y, z: p.z, yaw: h.yaw, pitch: h.pitch + (o.pitch || 0), roll: (o.roll ? o.roll(u) : -0.15) * (o.back ? Math.cos(h.yaw) : 1), scale: o.scale || 1 }), u);
+  }
+
+
+  /* 主题包模板：复制成 packs/forest.js 之类，改模型和编舞，然后 `node build.mjs forest`
+   *
+   * 约定
+   *   画布是 192×108 的网格，只用灰度：越白 → 墨量越大。
+   *   每套编舞 draw(ctx, t, S)，t 从 0 走到 1；t=0 和 t=1 时画面必须是空的。
+   *   S 是 3D 面片收集器，画完模型要调用 S.flush(ctx)。
+   *   可用工具：pose / body / fin / hose / eye / curve（src/kit.js），
+   *             route / heading / swimmer / jumper / splash / bubbles（src/stage.js）
+   */
+  function paperPlane(S, P, ph) {
+    const flap = 2 * Math.sin(ph);
+    fin(S, P, [[24, 0, 0], [-18, -2 + flap, 26], [-12, 0, 0]], 1.0);
+    fin(S, P, [[24, 0, 0], [-18, -2 + flap, -26], [-12, 0, 0]], 0.7, -1);
+    fin(S, P, [[24, 0, 0], [-14, 10, 0], [-12, 0, 0]], 0.5, 1);
+  }
+
+  const ACTS = {
+    plane: [
+      { name: '滑翔', duration: 6000, draw(ctx, t, S) {
+        const path = route([[-60, 70, 0], [40, 40, 30], [110, 62, 0], [260, 24, -40]]);
+        const u = win(t, 0.02, 0.97);
+        if (live(u)) {
+          const p = path(u), h = heading(path, u);
+          paperPlane(S, pose({ x: p.x, y: p.y, z: p.z, yaw: h.yaw, pitch: h.pitch, roll: -0.7 + 0.4 * Math.sin(u * 8), scale: 1.1 }), u * 20);
+          S.flush(ctx);
+        }
+      } },
+    ],
+  };
+
+  const PACK = {
+    id: 'starter',
+    title: '新主题',
+    subtitle: '点击空白处出场',
+    phrases: ['hello, dots', 'const theme = pack', 'render(frame)'],
+    names: { plane: '纸飞机' },
+    acts: ACTS,
+  };
+
+  /* ═══════════════════════════ 填充效果：同一份“墨量帧”，不同的印法 ═══════════════════════════
+   * 每个效果 (g, env)：g 是离屏画布，env = { ink, left, top, width, height, cell, color, p, sample }
+   * sample(gx, gy) 返回网格坐标处的墨量 0..1。要加新效果，往 EFFECTS 里加一项即可。
+   */
+  const GRID = { width: 192, height: 108 };
+  const MAX_RADIUS = 107, MAX_INK = 214;
+
+  function makeSampler(ink, gamma) {
+    const at = (x, y) => (x < 0 || y < 0 || x >= GRID.width || y >= GRID.height ? 0 : ink[(y * GRID.width + x) * 4 + 1] / MAX_INK);
+    return (gx, gy) => {
+      const x = Math.floor(gx - 0.5), y = Math.floor(gy - 0.5), u = gx - 0.5 - x, v = gy - 0.5 - y;
+      const a = at(x, y) * (1 - u) + at(x + 1, y) * u, b = at(x, y + 1) * (1 - u) + at(x + 1, y + 1) * u;
+      const value = a * (1 - v) + b * v;
+      return value <= 0.02 ? 0 : Math.pow(Math.min(1, value), gamma);
+    };
+  }
+
+  // 以固定步长（屏幕像素）遍历画面，可旋转网屏
+  function screen(env, step, angle, visit) {
+    const { width, height, left, top, sample } = env;
+    const c = Math.cos(angle), s = Math.sin(angle), cx = width / 2, cy = height / 2;
+    const R = Math.hypot(width, height) / 2, n = Math.ceil(R / step);
+    for (let j = -n; j <= n; j++) {
+      for (let i = -n; i <= n; i++) {
+        const x = cx + (i * c - j * s) * step, y = cy + (i * s + j * c) * step;
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const v = sample((x / width) * GRID.width, (y / height) * GRID.height);
+        if (v > 0) visit(left + x, top + y, v, i, j);
+      }
+    }
+  }
+  const hash = (i, j) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
+
+  function maskFill(paintSheet) {
+    const sheet = document.createElement('canvas'), mask = document.createElement('canvas');
+    mask.width = GRID.width; mask.height = GRID.height;
+    const matte = mask.getContext('2d'), alpha = matte.createImageData(GRID.width, GRID.height);
+    let key = '';
+    return (g, env) => {
+      const k = [env.width, env.strong, env.p.density, env.p.size].join('|');
+      if (k !== key) {
+        key = k;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        sheet.width = Math.ceil(env.width * dpr); sheet.height = Math.ceil(env.height * dpr);
+        const pen = sheet.getContext('2d');
+        pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+        pen.fillStyle = pen.strokeStyle = env.strong;
+        paintSheet(pen, env);
+      }
+      for (let i = 0; i < GRID.width * GRID.height; i++) alpha.data[i * 4 + 3] = Math.min(255, Math.pow(env.ink[i * 4 + 1] / MAX_INK, env.p.gamma) * 255);
+      matte.putImageData(alpha, 0, 0);
+      g.drawImage(sheet, env.left, env.top, env.width, env.height);
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(mask, env.left, env.top, env.width, env.height);
+      g.globalCompositeOperation = 'source-over';
+    };
+  }
+
+  const EFFECTS = [
+    { id: 'dots', name: '点阵', draw(g, env) {
+      screen(env, env.cell * env.p.density, 0, (x, y, v) => {
+        g.globalAlpha = Math.min(1, v * 0.8);
+        g.beginPath();
+        g.arc(x, y, (MAX_RADIUS / 255) * Math.sqrt(v) * env.cell * env.p.density * env.p.size, 0, TAU);
+        g.fill();
+      });
+    } },
+    { id: 'halftone', name: '半调网点', angled: true, draw(g, env) {
+      const step = env.cell * 1.55 * env.p.density;
+      g.beginPath();
+      screen(env, step, (env.p.angle * Math.PI) / 180, (x, y, v) => {
+        const r = Math.sqrt(v) * step * 0.66 * env.p.size;
+        if (r < 0.35) return;
+        g.moveTo(x + r, y);
+        g.arc(x, y, r, 0, TAU);
+      });
+      g.fill();
+    } },
+    { id: 'blocks', name: '方块', draw(g, env) {
+      const step = env.cell * 1.7 * env.p.density;
+      screen(env, step, 0, (x, y, v) => {
+        const d = Math.min(step - 0.8, step * Math.sqrt(v) * env.p.size);
+        g.fillRect(x - d / 2, y - d / 2, d, d);
+      });
+    } },
+    { id: 'cross', name: '十字绣', draw(g, env) {
+      const step = env.cell * 1.8 * env.p.density;
+      g.lineCap = 'round';
+      g.lineWidth = Math.max(0.6, step * 0.16 * env.p.size);
+      g.beginPath();
+      screen(env, step, 0, (x, y, v) => {
+        const d = step * 0.4 * Math.min(1, 0.35 + v * 0.75);
+        g.moveTo(x - d, y - d); g.lineTo(x + d, y + d);
+        if (v > 0.3) { g.moveTo(x + d, y - d); g.lineTo(x - d, y + d); }
+      });
+      g.stroke();
+    } },
+    { id: 'stipple', name: '点描', draw(g, env) {
+      const step = env.cell * 0.68 * env.p.density;
+      g.beginPath();
+      screen(env, step, 0, (x, y, v, i, j) => {
+        if (hash(i, j) > v * 0.9) return;
+        const px = x + (hash(j, i) - 0.5) * step * 1.6, py = y + (hash(i + 7, j) - 0.5) * step * 1.6;
+        const r = step * 0.34 * env.p.size;
+        g.moveTo(px + r, py);
+        g.arc(px, py, r, 0, TAU);
+      });
+      g.fill();
+    } },
+    { id: 'hatch', name: '版画排线', angled: true, draw(g, env) {
+      const gap = env.cell * 1.5 * env.p.density, seg = Math.max(2, gap * 0.6);
+      // 墨量越大，叠的线层越多
+      for (const [turn, floor] of [[0, 0.04], [Math.PI / 2, 0.42], [Math.PI / 4, 0.68]]) {
+        const a = (env.p.angle * Math.PI) / 180 + turn, c = Math.cos(a), s = Math.sin(a);
+        const R = Math.hypot(env.width, env.height) / 2;
+        g.lineWidth = Math.max(0.5, gap * 0.2 * env.p.size);
+        g.beginPath();
+        for (let off = -R; off <= R; off += gap) {
+          let pen = false;
+          for (let d = -R; d <= R; d += seg) {
+            const x = env.width / 2 + d * c - off * s, y = env.height / 2 + d * s + off * c;
+            const on = x >= 0 && y >= 0 && x < env.width && y < env.height && env.sample((x / env.width) * GRID.width, (y / env.height) * GRID.height) > floor;
+            if (on && !pen) g.moveTo(env.left + x, env.top + y);
+            else if (on) g.lineTo(env.left + x, env.top + y);
+            pen = on;
+          }
+        }
+        g.stroke();
+      }
+    } },
+    { id: 'contour', name: '等高线', draw(g, env) {
+      const res = 1.6 / Math.max(0.6, env.p.density), W = Math.round(GRID.width * res), H = Math.round(GRID.height * res);
+      const field = new Float32Array((W + 1) * (H + 1));
+      for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) field[j * (W + 1) + i] = env.sample(i / res, j / res);
+      const sx = env.width / W, sy = env.height / H;
+      g.lineCap = 'round';
+      [0.08, 0.28, 0.46, 0.64, 0.82].forEach((level, n) => {
+        g.lineWidth = (n ? 0.8 : 1.5) * env.p.size;
+        g.beginPath();
+        for (let j = 0; j < H; j++) {
+          for (let i = 0; i < W; i++) {
+            const a = field[j * (W + 1) + i], b = field[j * (W + 1) + i + 1], c = field[(j + 1) * (W + 1) + i + 1], d = field[(j + 1) * (W + 1) + i];
+            const pts = [];
+            const edge = (p, q, x0, y0, x1, y1) => { if ((p > level) !== (q > level)) { const k = (level - p) / (q - p); pts.push([env.left + (x0 + (x1 - x0) * k) * sx, env.top + (y0 + (y1 - y0) * k) * sy]); } };
+            edge(a, b, i, j, i + 1, j); edge(b, c, i + 1, j, i + 1, j + 1); edge(c, d, i + 1, j + 1, i, j + 1); edge(d, a, i, j + 1, i, j);
+            for (let k = 0; k + 1 < pts.length; k += 2) { g.moveTo(pts[k][0], pts[k][1]); g.lineTo(pts[k + 1][0], pts[k + 1][1]); }
+          }
+        }
+        g.stroke();
+      });
+    } },
+    { id: 'ascii', name: '字符画', draw(g, env) {
+      const ramp = '.,:;-=+*x%#@', step = env.cell * 1.75 * env.p.density;
+      g.font = `600 ${(step * 1.3 * env.p.size).toFixed(1)}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      screen(env, step, 0, (x, y, v) => g.fillText(ramp[Math.min(ramp.length - 1, Math.floor(v * ramp.length))], x, y));
+    } },
+    { id: 'code', name: '代码字', draw: maskFill((pen, env) => {
+      const size = 7 * env.p.density;
+      pen.font = `500 ${size}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+      pen.textBaseline = 'middle';
+      const rnd = mulberry32(0x9e3779b9);
+      for (let y = size; y < env.height; y += size * 1.2) {
+        for (let x = -rnd() * size * 10; x < env.width;) {
+          const text = PACK.phrases[Math.floor(rnd() * PACK.phrases.length)];
+          pen.globalAlpha = 0.65 + rnd() * 0.35;
+          pen.fillText(text, x, y);
+          x += pen.measureText(text).width + size * (0.35 + rnd() * 0.65);
+        }
+      }
+    }) },
+    { id: 'lines', name: '水纹', draw: maskFill((pen, env) => {
+      const period = 5.4 * env.p.density, rnd = mulberry32(0x51ed270b);
+      pen.lineCap = 'round';
+      for (let y = period * 0.5; y < env.height + period; y += period) {
+        for (let x = -rnd() * 48; x < env.width;) {
+          const seg = 24 + rnd() * 96, amp = 0.35 + rnd() * 0.6, wl = 30 + rnd() * 48, phase = rnd() * TAU;
+          pen.globalAlpha = 0.55 + rnd() * 0.45;
+          pen.lineWidth = (0.9 + rnd()) * env.p.size;
+          pen.beginPath();
+          for (let d = 0; d <= seg; d += 3) {
+            const px = x + d, py = y + Math.sin((px / wl) * TAU + phase) * amp + Math.sin((px / (wl * 0.37)) * TAU + phase * 1.7) * amp * 0.35;
+            if (d === 0) pen.moveTo(px, py); else pen.lineTo(px, py);
+          }
+          pen.stroke();
+          x += seg + 2 + rnd() * 9;
+        }
+      }
+    }) },
+  ];
+
+  /* ═══════════════════════════ 帧来源 + 播放器（与主题无关） ═══════════════════════════ */
+
+  const FPS = 24;
+
+  const creatureIds = Object.keys(PACK.acts);
+  const actsOf = (id) => PACK.acts[id] || PACK.acts[creatureIds[0]];
+
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = GRID.width;
+  maskCanvas.height = GRID.height;
+  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+  const inkBuffer = new Uint8ClampedArray(GRID.width * GRID.height * 4);
+  const sharedScene = scene();
+
+  // show = { id, act, mirror }；t 为 0..1。返回 192×108 的墨量帧（G 通道 = 墨量）
+  function frameInk(show, t) {
+    const act = actsOf(show.id)[show.act];
+    const out = inkBuffer;
+    maskCtx.save();
+    maskCtx.fillStyle = '#000';
+    maskCtx.fillRect(0, 0, GRID.width, GRID.height);
+    if (show.mirror) maskCtx.setTransform(-1, 0, 0, 1, GRID.width, 0);
+    act.draw(maskCtx, clamp(t, 0, 1), sharedScene);
+    maskCtx.restore();
+    const img = maskCtx.getImageData(0, 0, GRID.width, GRID.height).data;
+    for (let i = 0; i < img.length; i += 4) out[i + 1] = Math.round(MAX_INK * img[i] / 255);
+    return out;
+  }
+
+  function createPlayer(canvas, params, onChange) {
+    const ctx = canvas.getContext('2d');
+    const layer = document.createElement('canvas');
+    const g = layer.getContext('2d');
+    let width = 0, height = 0, dpr = 1;
+    let show = null, progress = 0, playing = false, paused = false, effect = 'dots', raf = 0, lastTime = 0, lastDraw = 0;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const emit = (reason) => onChange(reason);
+
+    function paint() {
+      const fadeTrail = params.trail && playing && !paused;
+      if (fadeTrail) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalCompositeOperation = 'source-over';
+      } else ctx.clearRect(0, 0, width, height);
+      if (!show) return;
+      const ink = frameInk(show, progress);
+      if (!ink) return;
+      const base = Math.min(Math.max(width * 0.94, 720), height * 1.6, 1120) * 1.12;
+      const w = base * params.zoom, h = (w * GRID.height) / GRID.width;
+      const color = getComputedStyle(canvas).color;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, width, height);
+      g.fillStyle = g.strokeStyle = color;
+      g.globalAlpha = 1;
+      EFFECTS.find((e) => e.id === effect).draw(g, {
+        ink, color, strong: params.ink || getComputedStyle(canvas).getPropertyValue('--home-whale-code-ink') || color, p: params, width: w, height: h, cell: w / GRID.width,
+        left: (width - w) / 2, top: height * 0.43 - h / 2 + params.offset * height / 100,
+        sample: makeSampler(ink, params.gamma),
+      });
+      // 首尾淡入淡出只在播放时生效，暂停 / 拖动时看原样
+      ctx.globalAlpha = playing && !paused ? Math.min(1, progress * 15, (1 - progress) * 10) : 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(layer, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+
+    function tick(now) {
+      raf = 0;
+      if (!playing || paused) return;
+      const dt = Math.min(100, Math.max(0, now - lastTime)); // 切到后台再回来不会跳帧
+      lastTime = now;
+      progress += (dt * params.speed) / actsOf(show.id)[show.act].duration;
+      if (progress >= 1) {
+        progress = 1;
+        playing = false;
+        ctx.clearRect(0, 0, width, height);
+        emit('end');
+        return;
+      }
+      if (now - lastDraw >= 1000 / FPS - 2) { paint(); lastDraw = now; emit('frame'); }
+      raf = requestAnimationFrame(tick);
+    }
+    const run = () => { cancelAnimationFrame(raf); lastTime = performance.now(); raf = requestAnimationFrame(tick); };
+
+    function resize() {
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = layer.width = Math.round(width * dpr);
+      canvas.height = layer.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      paint();
+    }
+    new ResizeObserver(() => requestAnimationFrame(resize)).observe(canvas);
+    resize();
+
+    function play(next, fx) {
+      show = next;
+      effect = fx;
+      progress = 0;
+      paused = false;
+      playing = !media.matches;
+      ctx.clearRect(0, 0, width, height);
+      if (playing) run();
+      emit('start');
+    }
+
+    return {
+      play,
+      paint,
+      stop() { cancelAnimationFrame(raf); playing = false; paused = false; show = null; ctx.clearRect(0, 0, width, height); emit('stop'); },
+      pause(value) {
+        if (!show) return;
+        paused = value;
+        if (!paused) { if (progress >= 1) progress = 0; playing = !media.matches; run(); }
+        paint();
+        emit('pause');
+      },
+      seek(value) {
+        if (!show) return;
+        progress = clamp(value, 0, 1);
+        paused = true;
+        playing = true;
+        paint();
+        emit('seek');
+      },
+      setEffect(id) { effect = id; paint(); },
+      state: () => ({ show, progress, playing, paused, effect, reduced: media.matches }),
+    };
+  }
+
+  /* ═══════════════════════════ 控制台（与主题无关） ═══════════════════════════ */
+
+  const $ = (s) => document.querySelector(s);
+  const root = document.documentElement;
+  const canvas = $('#whale');
+
+  const DEFAULTS = { theme: null, effect: 'auto', act: 'random', dir: 'random', speed: 1, density: 1, size: 1, gamma: 1, angle: 45, opacity: 18, zoom: 1, offset: 0, ink: '', loop: false, water: true, bubbles: true, trail: false, title: true };
+  const STORE = 'dot-stage:' + PACK.id;
+  const params = { ...DEFAULTS };
+  try { Object.assign(params, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(params)); } catch (e) {} };
+
+  let selected = creatureIds[0];
+  let tour = false, tourTimer = 0, autoIndex = 0, player = null;
+  const lastAct = {};
+
+  document.title = PACK.title;
+  $('#title').textContent = PACK.title;
+  $('#subtitle').textContent = PACK.subtitle;
+
+  function chips(host, list, attr, onPick) {
+    host.textContent = '';
+    for (const [value, label] of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.dataset[attr] = value;
+      b.textContent = label;
+      b.addEventListener('click', () => onPick(value));
+      host.appendChild(b);
+    }
+  }
+  const mark = (host, attr, value) => host.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
+
+  /* ── 出场 ── */
+  function pickShow(id) {
+    const acts = actsOf(id);
+    let act;
+    if (params.act !== 'random' && acts[params.act]) act = Number(params.act);
+    else if (lastAct[id] === undefined) act = 0;
+    else act = (lastAct[id] + 1 + Math.floor(Math.random() * Math.max(1, acts.length - 1))) % acts.length;
+    const mirror = params.dir === 'random' ? lastAct[id] !== undefined && Math.random() < 0.5 : params.dir === 'left';
+    lastAct[id] = act;
+    return { id, act, mirror };
+  }
+  function pickEffect() {
+    if (params.effect !== 'auto') return params.effect;
+    return EFFECTS[autoIndex++ % EFFECTS.length].id;
+  }
+  function clearTimer() { if (tourTimer) { clearTimeout(tourTimer); tourTimer = 0; } }
+  function trigger() { clearTimer(); player.play(pickShow(selected), pickEffect()); }
+
+  function select(id, playNow = true) {
+    if (id !== selected) params.act = 'random';
+    selected = id;
+    mark($('#creatures'), 'creature', id);
+    chips($('#acts'), [['random', '轮换'], ...actsOf(id).map((a, i) => [String(i), a.name])], 'act', (v) => { params.act = v; mark($('#acts'), 'act', v); save(); trigger(); });
+    mark($('#acts'), 'act', params.act);
+    if (playNow) trigger();
+  }
+
+  /* ── 状态与时间轴 ── */
+  function update(reason) {
+    if (!player) return;
+    const s = player.state();
+    let text = '点击空白处，或选一个角色';
+    if (s.show) text = [PACK.names[s.show.id], actsOf(s.show.id)[s.show.act].name, EFFECTS.find((e) => e.id === s.effect).name].join(' · ');
+    if (s.reduced) text = '系统开启了「减少动态效果」，可拖动进度条查看画面';
+    if ($('#status').textContent !== text) $('#status').textContent = text;
+    $('#progress').value = Math.round(s.progress * 1000);
+    $('#frame').textContent = s.show ? `${(s.progress * actsOf(s.show.id)[s.show.act].duration / 1000).toFixed(1)}s` : '0.0s';
+    $('#pause').textContent = s.playing && !s.paused ? '暂停' : '播放';
+
+    if (reason === 'end') {
+      if (params.loop) { player.play(s.show, pickEffect()); return; }
+      if (tour) scheduleNext();
+    }
+  }
+  function scheduleNext() {
+    clearTimer();
+    tourTimer = setTimeout(() => {
+      tourTimer = 0;
+      const s = player.state();
+      if (!tour || (s.playing && !s.paused)) return;
+      select(creatureIds[(creatureIds.indexOf(selected) + 1) % creatureIds.length]);
+    }, 1300 / params.speed);
+  }
+
+  /* ── 参数控件 ── */
+  const SLIDERS = [
+    ['speed', '速度', 0.25, 2.5, 0.05, (v) => v.toFixed(2) + '×'],
+    ['opacity', '浓度', 5, 90, 1, (v) => v + '%'],
+    ['density', '网格疏密', 0.6, 2.4, 0.05, (v) => v.toFixed(2)],
+    ['size', '点 / 线粗细', 0.4, 1.8, 0.05, (v) => v.toFixed(2)],
+    ['gamma', '反差', 0.5, 2.4, 0.05, (v) => v.toFixed(2)],
+    ['angle', '网角', 0, 90, 1, (v) => v + '°'],
+    ['zoom', '画面大小', 0.5, 1.6, 0.05, (v) => v.toFixed(2) + '×'],
+    ['offset', '上下位置', -25, 25, 1, (v) => String(v)],
+  ];
+  const TOGGLES = [['loop', '单场循环'], ['water', '水面与水花'], ['bubbles', '气泡'], ['trail', '残影'], ['title', '显示标题']];
+  const INKS = [['', '随主题'], ['#2747b0', '靛蓝'], ['#c4432b', '朱砂'], ['#1f7a63', '松绿'], ['#c98a1b', '琥珀']];
+
+  function apply() {
+    canvas.style.opacity = String(params.opacity / 100);
+    canvas.style.color = params.ink || '';
+    FX.water = params.water;
+    FX.bubbles = params.bubbles;
+    $('.hero').style.visibility = params.title ? '' : 'hidden';
+    for (const [key, , , , , format] of SLIDERS) { $('#p-' + key).value = params[key]; $('#v-' + key).textContent = format(Number(params[key])); }
+    for (const [key] of TOGGLES) $('#p-' + key).checked = params[key];
+    mark($('#effects'), 'effect', params.effect);
+    mark($('#dirs'), 'dir', params.dir);
+    mark($('#inks'), 'ink', params.ink);
+    $('#custom-ink').value = params.ink || '#555555';
+    player?.paint();
+    save();
+  }
+
+  for (const [key, label, min, max, step] of SLIDERS) {
+    const row = document.createElement('label');
+    row.className = 'slider';
+    row.innerHTML = `<span>${label}</span><input id="p-${key}" type="range" min="${min}" max="${max}" step="${step}"><output id="v-${key}"></output>`;
+    $('#sliders').appendChild(row);
+    row.querySelector('input').addEventListener('input', (e) => { params[key] = Number(e.target.value); apply(); });
+  }
+  for (const [key, label] of TOGGLES) {
+    const row = document.createElement('label');
+    row.className = 'toggle';
+    row.innerHTML = `<input id="p-${key}" type="checkbox"><span>${label}</span>`;
+    $('#toggles').appendChild(row);
+    row.querySelector('input').addEventListener('change', (e) => { params[key] = e.target.checked; apply(); });
+  }
+  chips($('#creatures'), creatureIds.map((id) => [id, PACK.names[id]]), 'creature', (id) => select(id));
+  chips($('#effects'), [['auto', '自动轮换'], ...EFFECTS.map((e) => [e.id, e.name])], 'effect', (v) => {
+    params.effect = v;
+    apply();
+    if (v !== 'auto' && player.state().show) player.setEffect(v); // 立即换印法，动作不重来
+    else trigger();
+  });
+  chips($('#dirs'), [['random', '随机'], ['right', '从左入场'], ['left', '从右入场']], 'dir', (v) => { params.dir = v; apply(); trigger(); });
+  chips($('#inks'), INKS, 'ink', (v) => { params.ink = v; apply(); });
+  $('#custom-ink').addEventListener('input', (e) => { params.ink = e.target.value; apply(); });
+
+  function setTheme(theme) {
+    params.theme = theme;
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === theme)));
+    apply();
+  }
+  document.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
+
+  const panel = $('#panel');
+  const setPanel = (open) => { panel.hidden = !open; $('#panel-toggle').setAttribute('aria-pressed', String(open)); };
+  $('#panel-toggle').addEventListener('click', () => setPanel(panel.hidden));
+  $('#panel-close').addEventListener('click', () => setPanel(false));
+
+  $('#replay').addEventListener('click', trigger);
+  $('#pause').addEventListener('click', () => { const s = player.state(); if (!s.show) trigger(); else player.pause(s.playing && !s.paused); });
+  const stepFrame = (n) => { const s = player.state(); if (s.show) player.seek(s.progress + n / (FPS * actsOf(s.show.id)[s.show.act].duration / 1000)); };
+  $('#prev').addEventListener('click', () => stepFrame(-1));
+  $('#next').addEventListener('click', () => stepFrame(1));
+  $('#progress').addEventListener('input', (e) => { clearTimer(); player.seek(e.target.value / 1000); });
+  $('#tour').addEventListener('click', () => {
+    tour = !tour;
+    $('#tour').setAttribute('aria-pressed', String(tour));
+    clearTimer();
+    const s = player.state();
+    if (tour && !s.reduced && !(s.playing && !s.paused)) trigger();
+  });
+  $('#stage').addEventListener('click', () => { const s = player.state(); if (!s.playing || s.paused) trigger(); });
+
+  $('#copy').addEventListener('click', async () => {
+    const text = JSON.stringify({ pack: PACK.id, creature: selected, ...params }, null, 2);
+    $('#config').value = text;
+    $('#config').hidden = false;
+    try { await navigator.clipboard.writeText(text); $('#copy').textContent = '已复制'; } catch (e) { $('#config').select(); $('#copy').textContent = '请手动复制'; }
+    setTimeout(() => { $('#copy').textContent = '复制当前配置'; }, 1600);
+  });
+  $('#reset').addEventListener('click', () => { Object.assign(params, DEFAULTS, { theme: params.theme }); apply(); select(selected, false); });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea, button')) return;
+    if (e.code === 'Space') { e.preventDefault(); $('#pause').click(); }
+    else if (e.key === 'ArrowLeft') stepFrame(-1);
+    else if (e.key === 'ArrowRight') stepFrame(1);
+    else if (e.key === 'h') document.body.classList.toggle('bare');
+    else if (e.key === 'r') trigger();
+  });
+
+  player = createPlayer(canvas, params, update);
+  select(selected, false);
+  setTheme(params.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  update();
+
+  const dock = $('.dock');
+  new ResizeObserver(() => root.style.setProperty('--dock-h', dock.offsetHeight + 'px')).observe(dock);
+
+  /* 调试 / 二次开发接口 */
+  window.DotStage = {
+    pack: PACK.id,
+    acts: Object.fromEntries(creatureIds.map((id) => [id, actsOf(id).map((a) => a.name)])),
+    effects: EFFECTS.map((e) => e.id),
+    state: () => player.state(),
+    inkAt: (id, t, act = 0) => frameInk({ id, act }, t),
+    play: (id, act = 0, effect = 'dots') => { selected = id; player.play({ id, act }, effect); },
+    seek: (t) => player.seek(t),
+    setTheme,
+  };
+
+})();
+</script>
+</body>
+</html>
