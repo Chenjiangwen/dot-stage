@@ -59,9 +59,9 @@
   const EFFECTS = [
     { id: 'dots', name: '点阵', draw(g, env) {
       screen(env, env.cell * env.p.density, 0, (x, y, v) => {
-        g.globalAlpha = Math.min(1, v * 0.8);
+        g.globalAlpha = Math.min(1, v * 1.0);
         g.beginPath();
-        g.arc(x, y, (MAX_RADIUS / 255) * Math.sqrt(v) * env.cell * env.p.density * env.p.size, 0, TAU);
+        g.arc(x, y, (MAX_RADIUS / 255) * 1.8 * Math.sqrt(v) * env.cell * env.p.density * env.p.size, 0, TAU);
         g.fill();
       });
     } },

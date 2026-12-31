@@ -330,6 +330,8 @@
 
   // 位姿：先绕身体轴 roll，再在画面内 pitch（正 = 低头），再绕竖轴 yaw（转向观众 / 掉头）
   function pose({ x = 96, y = 54, z = 0, yaw = 0, pitch = 0, roll = 0, scale = 1, flex = null } = {}) {
+    // 动物大小：只放大/缩小生物本身（围绕它自己的锚点），不改变游动轨迹，也不影响海面与水花。
+    scale *= (FX && FX.animalScale) || 1;
     const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const rot = (p) => {
       const y1 = p[1] * cr - p[2] * sr, z1 = p[1] * sr + p[2] * cr;
@@ -473,12 +475,11 @@
     }
   }
 
-
   const SEA = 94;
 
   /* ═══════════════════════════ 水：水面、水花、水珠、气泡 ═══════════════════════════ */
 
-  const FX = { water: true, bubbles: true };
+  const FX = { water: true, bubbles: true, animalScale: 1 };
 
   function sea(ctx, t, x0 = 0, x1 = 192) {
     if (!FX.water) return;
@@ -691,7 +692,6 @@
     model(S, pose({ flex, x: p.x, y: p.y, z: p.z, yaw: h.yaw, pitch: h.pitch + (o.pitch || 0), roll: (o.roll ? o.roll(u) : -0.15) * (o.back ? Math.cos(h.yaw) : 1), scale: o.scale || 1 }), u);
   }
 
-
   /* 主题包模板：复制成 packs/forest.js 之类，改模型和编舞，然后 `node build.mjs forest`
    *
    * 约定
@@ -792,9 +792,9 @@
   const EFFECTS = [
     { id: 'dots', name: '点阵', draw(g, env) {
       screen(env, env.cell * env.p.density, 0, (x, y, v) => {
-        g.globalAlpha = Math.min(1, v * 0.8);
+        g.globalAlpha = Math.min(1, v * 1.0);
         g.beginPath();
-        g.arc(x, y, (MAX_RADIUS / 255) * Math.sqrt(v) * env.cell * env.p.density * env.p.size, 0, TAU);
+        g.arc(x, y, (MAX_RADIUS / 255) * 1.8 * Math.sqrt(v) * env.cell * env.p.density * env.p.size, 0, TAU);
         g.fill();
       });
     } },
